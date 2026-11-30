@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+  import { useState, useEffect, useRef } from 'react'
 import Blog from './components/Blog'
 import LoginForm from './components/LoginForm'
 import BlogForm from './components/BlogForm'
 import Notification from './components/Notification'
 import blogService from './services/blogs'
 import loginService from './services/login'
+import Togglable from './components/Togglable'
 
 const STORAGE_KEY = 'loggedBlogappUser'
 
@@ -60,17 +61,66 @@ const App = () => {
     setUser(null)
     setNotification(null)
   }
+  
+  const blogFormRef = useRef(null)
 
   const handleCreateBlog = async (newBlogObject) => {
     try {
       const createdBlog = await blogService.create(newBlogObject)
       setBlogs(blogs.concat(createdBlog))
+      blogFormRef.current.toggleVisibility()
       notify(`a new blog ${createdBlog.title} by ${createdBlog.author} added`, 'success')
     } catch (error) {
       const errorMessage = error.response?.data?.error || 'failed to create blog'
       notify(errorMessage, 'error')
     }
   }
+
+const handleLikeBlog = async (blog) => {
+  const userId =
+    typeof blog.user === 'object' && blog.user !== null
+      ? blog.user._id || blog.user.id
+      : blog.user
+
+  const updatedBlogPayload = {
+    user: userId,
+    likes: blog.likes + 1,
+    author: blog.author,
+    title: blog.title,
+    url: blog.url
+  }
+  
+  try {
+    const returnedBlog = await blogService.update(blog.id, updatedBlogPayload)
+    const blogToStore =
+      typeof returnedBlog.user === 'object' && returnedBlog.user !== null
+        ? returnedBlog
+        : { ...returnedBlog, user: blog.user }
+
+    setBlogs(blogs.map((item) => (item.id === blog.id ? blogToStore : item)))
+  } catch (error) {
+    const errorMessage = error.response?.data?.error || 'failed to update likes'
+    notify(errorMessage, 'error')
+  }
+}
+
+const handleDeleteBlog = async (blog) => {
+  const confirmed = window.confirm(`Remove blog ${blog.title} by ${blog.author}`)
+  if (!confirmed) {
+    return
+  }
+
+  try {
+    await blogService.remove(blog.id)
+    setBlogs(blogs.filter((item) => item.id !== blog.id))
+    notify(`removed blog ${blog.title} by ${blog.author}`, 'success')
+  } catch (error) {
+    const errorMessage = error.response?.data?.error || 'failed to remove blog'
+    notify(errorMessage, 'error')
+  }
+}
+
+
 
   if (user === null) {
     return (
@@ -80,6 +130,8 @@ const App = () => {
       </div>
     )
   }
+
+const sortedBlogs = [...blogs].sort((a, b) => b.likes - a.likes)
 
   return (
     <div>
@@ -92,10 +144,18 @@ const App = () => {
         </button>
       </p>
 
-      <BlogForm createBlog={handleCreateBlog} />
+      <Togglable buttonLabel="create new blog" ref={blogFormRef}>
+          <BlogForm createBlog={handleCreateBlog} />
+      </Togglable> 
 
-      {blogs.map((blog) => (
-        <Blog key={blog.id} blog={blog} />
+   {sortedBlogs.map((blog) => (
+        <Blog
+          key={blog.id}
+          blog={blog}
+          user={user}
+          onLike={handleLikeBlog}
+          onDelete={handleDeleteBlog}
+        />
       ))}
     </div>
   )
